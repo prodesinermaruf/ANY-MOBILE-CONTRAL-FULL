@@ -1,0 +1,6 @@
+{
+  "name": "FamilyGuard",
+  "description": "Consent-first parental control and family device management platform with Firebase Firestore real-time sync, Google Sign-In, role-based dashboards, device pairing, UsageStats screen-time limits, and transparent screen and media sessions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

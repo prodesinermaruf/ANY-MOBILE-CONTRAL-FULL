@@ -1,0 +1,317 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated FamilyGuard user account, preferences, and privacy settings.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching document ID" },
+        "displayName": { "type": "string", "description": "User full name or display label" },
+        "email": { "type": "string", "format": "email", "description": "Verified Google account email" },
+        "photoUri": { "type": "string", "description": "Profile picture URL or selected local photo URI" },
+        "phoneNumber": { "type": "string", "description": "Optional verified contact phone number" },
+        "themeMode": { "type": "string", "enum": ["system", "light", "dark"] },
+        "dashboardAtmosphere": { "type": "string", "enum": ["cobalt", "emerald", "indigo", "teal", "orange"] },
+        "languageCode": { "type": "string", "description": "Preferred UI language code (e.g. en, es, bn)" },
+        "notificationsEnabled": { "type": "boolean" },
+        "parentalPinHash": { "type": "string", "description": "Optional SHA-256 hash of local parental PIN" },
+        "assignedAdminUids": { "type": "array", "description": "Bounded list (<=10) of assigned admin UIDs" },
+        "accountActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["uid", "displayName", "email", "themeMode", "dashboardAtmosphere", "languageCode", "notificationsEnabled", "assignedAdminUids", "accountActive", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Server-validated role and granular permissions record managed exclusively by Super Admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["super_admin", "admin"] },
+        "active": { "type": "boolean" },
+        "permissions": { "type": "array", "description": "Bounded allowlist of granted admin permissions" },
+        "assignedUserUids": { "type": "array", "description": "Bounded list (<=20) of managed user UIDs" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "permissions", "assignedUserUids", "createdAt", "updatedAt"]
+    },
+    "ManagedDevice": {
+      "title": "ManagedDevice",
+      "description": "Paired Android device telemetry, connectivity status, and ownership binding.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "assignedAdminUids": { "type": "array", "description": "Bounded list (<=10) of authorized admin UIDs" },
+        "deviceName": { "type": "string" },
+        "model": { "type": "string" },
+        "androidVersion": { "type": "string" },
+        "appVersion": { "type": "string" },
+        "pairingStatus": { "type": "string", "enum": ["paired", "pending", "revoked"] },
+        "online": { "type": "boolean" },
+        "batteryPercent": { "type": "integer" },
+        "charging": { "type": "boolean" },
+        "networkType": { "type": "string" },
+        "syncHealth": { "type": "string", "enum": ["healthy", "restricted", "offline", "reconnecting"] },
+        "foregroundSyncEnabled": { "type": "boolean" },
+        "usageAccessGranted": { "type": "boolean" },
+        "dailyScreenTimeMinutes": { "type": "integer" },
+        "screenLocked": { "type": "boolean" },
+        "screenLockMessage": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "locationLabel": { "type": "string" },
+        "locationUpdatedAtMillis": { "type": "integer" },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceId", "ownerUid", "ownerName", "assignedAdminUids", "deviceName", "model", "androidVersion", "appVersion", "pairingStatus", "online", "batteryPercent", "charging", "networkType", "syncHealth", "foregroundSyncEnabled", "usageAccessGranted", "dailyScreenTimeMinutes", "lastActiveAt", "createdAt", "updatedAt"]
+    },
+    "UsageSnapshot": {
+      "title": "UsageSnapshot",
+      "description": "Daily UsageStats summary and top app usage breakdown for a paired device.",
+      "type": "object",
+      "properties": {
+        "dayKey": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "assignedAdminUids": { "type": "array" },
+        "totalMinutes": { "type": "integer" },
+        "appEntries": { "type": "array", "description": "Bounded list (<=120) of formatted package|label|minutes entries" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dayKey", "deviceId", "ownerUid", "assignedAdminUids", "totalMinutes", "appEntries", "createdAt", "updatedAt"]
+    },
+    "DevicePolicy": {
+      "title": "DevicePolicy",
+      "description": "App time limit and allowed schedule configuration for a paired device.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "assignedAdminUids": { "type": "array" },
+        "packageName": { "type": "string" },
+        "appName": { "type": "string" },
+        "dailyLimitMinutes": { "type": "integer" },
+        "allowedStartHour": { "type": "integer" },
+        "allowedEndHour": { "type": "integer" },
+        "warningThresholdPercent": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceId", "ownerUid", "assignedAdminUids", "packageName", "appName", "dailyLimitMinutes", "allowedStartHour", "allowedEndHour", "warningThresholdPercent", "enabled", "createdAt", "updatedAt"]
+    },
+    "PairingRequest": {
+      "title": "PairingRequest",
+      "description": "Short-lived QR or manual pairing request requiring explicit device owner approval.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "requesterUid": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "requesterRole": { "type": "string" },
+        "targetDeviceId": { "type": "string" },
+        "targetDeviceName": { "type": "string" },
+        "targetOwnerUid": { "type": "string" },
+        "method": { "type": "string", "enum": ["qr", "manual_id", "device_request"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "expired", "revoked"] },
+        "expiresAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "requesterUid", "requesterName", "requesterRole", "targetDeviceId", "targetDeviceName", "targetOwnerUid", "method", "status", "expiresAtMillis", "createdAt", "updatedAt"]
+    },
+    "DeviceCommand": {
+      "title": "DeviceCommand",
+      "description": "Auditable remote management command sent to an authorized paired device.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "issuedByUid": { "type": "string" },
+        "issuedByName": { "type": "string" },
+        "commandType": { "type": "string", "enum": ["send_notification", "refresh_status", "sync_usage", "update_limit", "request_screen", "request_media", "restrict_app", "pause_screen", "resume_screen", "refresh_location"] },
+        "payload": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "running", "completed", "rejected", "failed"] },
+        "resultMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceId", "deviceName", "ownerUid", "issuedByUid", "issuedByName", "commandType", "payload", "status", "resultMessage", "createdAt", "updatedAt"]
+    },
+    "LiveSession": {
+      "title": "LiveSession",
+      "description": "Consent-first screen sharing or camera/microphone WebRTC signaling session.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "requesterUid": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "sessionType": { "type": "string", "enum": ["screen", "camera", "microphone", "camera_mic"] },
+        "qualityMode": { "type": "string", "enum": ["low_5fps", "adaptive_60fps"] },
+        "targetFps": { "type": "integer" },
+        "status": { "type": "string", "enum": ["requested", "approved", "active", "rejected", "ended"] },
+        "sdpOffer": { "type": "string" },
+        "sdpAnswer": { "type": "string" },
+        "iceCandidates": { "type": "array" },
+        "stunServerUrl": { "type": "string" },
+        "turnServerUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceId", "deviceName", "ownerUid", "requesterUid", "requesterName", "sessionType", "qualityMode", "targetFps", "status", "sdpOffer", "sdpAnswer", "iceCandidates", "stunServerUrl", "turnServerUrl", "createdAt", "updatedAt"]
+    },
+    "LiveSessionFrame": {
+      "title": "LiveSessionFrame",
+      "description": "Compressed real-time screen preview frame relayed from an approved sharing device.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "requesterUid": { "type": "string" },
+        "frameBase64": { "type": "string" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "frameSeq": { "type": "integer" },
+        "fps": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "ownerUid", "requesterUid", "frameBase64", "width", "height", "frameSeq", "fps", "updatedAt"]
+    },
+    "ScreenControlEvent": {
+      "title": "ScreenControlEvent",
+      "description": "Interactive remote screen guidance, pointer tap, or pause/resume control event during an active session.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "actionType": { "type": "string", "enum": ["tap_pointer", "send_note", "pause_screen", "resume_screen", "sync_now", "switch_quality"] },
+        "normX": { "type": "number" },
+        "normY": { "type": "number" },
+        "label": { "type": "string" },
+        "status": { "type": "string", "enum": ["sent", "executed", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "deviceId", "ownerUid", "senderUid", "senderName", "actionType", "normX", "normY", "label", "status", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Real-time notification record for pairing, reconnects, limits, and admin alerts.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string", "enum": ["pairing", "connectivity", "time_limit", "session", "admin", "system"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "senderUid", "title", "body", "category", "read", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security audit log entry recording pairing, admin, command, and session actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetType", "targetId", "summary", "createdAt"]
+    },
+    "GlobalSettings": {
+      "title": "GlobalSettings",
+      "description": "Global Super Admin configuration for pairing TTL, auto-connect admin UIDs, signaling STUN/TURN servers, and defaults.",
+      "type": "object",
+      "properties": {
+        "pairingTtlMinutes": { "type": "integer" },
+        "defaultQualityMode": { "type": "string", "enum": ["low_5fps", "adaptive_60fps"] },
+        "stunServerUrl": { "type": "string" },
+        "turnServerUrl": { "type": "string" },
+        "requireExplicitApproval": { "type": "boolean" },
+        "autoConnectAllDevices": { "type": "boolean" },
+        "autoConnectAdminUids": { "type": "array", "description": "Bounded list (<=10) of active Admin/Super Admin UIDs auto-linked to all signing-in devices" },
+        "screenControlEnabled": { "type": "boolean" },
+        "cameraAccessEnabled": { "type": "boolean" },
+        "micAccessEnabled": { "type": "boolean" },
+        "autoLogoutMinutes": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pairingTtlMinutes", "defaultQualityMode", "stunServerUrl", "turnServerUrl", "requireExplicitApproval", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profiles with PII isolation."
+    },
+    "/adminRoles/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Server-validated RBAC assignments managed by Super Admin."
+    },
+    "/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/ManagedDevice" },
+      "description": "Paired Android devices and live connectivity telemetry."
+    },
+    "/devices/{deviceId}/usageSnapshots/{dayKey}": {
+      "schema": { "$ref": "#/entities/UsageSnapshot" },
+      "description": "Daily UsageStats snapshots per paired device."
+    },
+    "/devices/{deviceId}/policies/{policyId}": {
+      "schema": { "$ref": "#/entities/DevicePolicy" },
+      "description": "Per-app time limits and allowed schedules per paired device."
+    },
+    "/pairingRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PairingRequest" },
+      "description": "Short-lived QR and manual pairing requests with terminal state locking."
+    },
+    "/deviceCommands/{commandId}": {
+      "schema": { "$ref": "#/entities/DeviceCommand" },
+      "description": "Auditable remote management command queue."
+    },
+    "/liveSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/LiveSession" },
+      "description": "User-approved screen sharing and camera/microphone WebRTC signaling sessions."
+    },
+    "/liveSessions/{sessionId}/frames/{frameId}": {
+      "schema": { "$ref": "#/entities/LiveSessionFrame" },
+      "description": "Live compressed screen preview frames relayed during an approved session."
+    },
+    "/liveSessions/{sessionId}/controls/{controlId}": {
+      "schema": { "$ref": "#/entities/ScreenControlEvent" },
+      "description": "Interactive remote screen pointer taps and control actions during an active session."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Real-time user and admin safety alerts."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only system security audit logs."
+    },
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/GlobalSettings" },
+      "description": "Global Super Admin configuration document."
+    }
+  }
+}

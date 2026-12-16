@@ -1,0 +1,748 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net (Pillar 4.1)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // Bootstrapped Super Admin verified strictly via verified email claim (0 DB reads)
+    function isBootstrappedSuperAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'maruf60463000@gmail.com';
+    }
+
+    // Server-validated Super Admin lookup (constant-key lookup via request.auth.uid)
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() ||
+             (isSignedIn() &&
+              exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid)) &&
+              get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role == 'super_admin' &&
+              get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true);
+    }
+
+    // Server-validated active Admin (admin or super_admin) lookup (constant 1-read per query via request.auth.uid)
+    function isActiveAdmin() {
+      return isBootstrappedSuperAdmin() ||
+             (isSignedIn() &&
+              exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid)) &&
+              get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.role in ['admin', 'super_admin'] &&
+              get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.active == true);
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // --- VALIDATION BLUEPRINTS (Anti-Update-Gap) ---
+
+    function isValidUserProfile(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() <= 160 &&
+             (!('photoUri' in data) || data.photoUri == null || (data.photoUri is string && data.photoUri.size() <= 600)) &&
+             (!('phoneNumber' in data) || data.phoneNumber == null || (data.phoneNumber is string && data.phoneNumber.size() <= 32)) &&
+             data.themeMode in ['system', 'light', 'dark'] &&
+             data.dashboardAtmosphere in ['cobalt', 'emerald', 'indigo', 'teal', 'orange'] &&
+             data.languageCode is string && data.languageCode.size() >= 2 && data.languageCode.size() <= 12 &&
+             data.notificationsEnabled is bool &&
+             (!('parentalPinHash' in data) || data.parentalPinHash == null || (data.parentalPinHash is string && data.parentalPinHash.size() <= 128)) &&
+             isValidStringList(data.assignedAdminUids, 10) &&
+             data.accountActive is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminRole(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.role in ['super_admin', 'admin'] &&
+             data.active is bool &&
+             isValidStringList(data.permissions, 12) &&
+             isValidStringList(data.assignedUserUids, 20) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidManagedDevice(data) {
+      return data.deviceId is string && data.deviceId.size() >= 3 && data.deviceId.size() <= 128 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+             isValidStringList(data.assignedAdminUids, 10) &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+             data.model is string && data.model.size() >= 1 && data.model.size() <= 80 &&
+             data.androidVersion is string && data.androidVersion.size() >= 1 && data.androidVersion.size() <= 32 &&
+             data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32 &&
+             data.pairingStatus in ['paired', 'pending', 'revoked'] &&
+             data.online is bool &&
+             data.batteryPercent is int && data.batteryPercent >= -1 && data.batteryPercent <= 100 &&
+             data.charging is bool &&
+             data.networkType is string && data.networkType.size() >= 1 && data.networkType.size() <= 32 &&
+             data.syncHealth in ['healthy', 'restricted', 'offline', 'reconnecting'] &&
+             data.foregroundSyncEnabled is bool &&
+             data.usageAccessGranted is bool &&
+             data.dailyScreenTimeMinutes is int && data.dailyScreenTimeMinutes >= 0 && data.dailyScreenTimeMinutes <= 1440 &&
+             (!('screenLocked' in data) || data.screenLocked is bool) &&
+             (!('screenLockMessage' in data) || (data.screenLockMessage is string && data.screenLockMessage.size() <= 200)) &&
+             (!('latitude' in data) || (data.latitude is number && data.latitude >= -90.0 && data.latitude <= 90.0)) &&
+             (!('longitude' in data) || (data.longitude is number && data.longitude >= -180.0 && data.longitude <= 180.0)) &&
+             (!('locationLabel' in data) || (data.locationLabel is string && data.locationLabel.size() <= 160)) &&
+             (!('locationUpdatedAtMillis' in data) || (data.locationUpdatedAtMillis is int && data.locationUpdatedAtMillis >= 0)) &&
+             isValidTimestamp(data.lastActiveAt) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUsageSnapshot(data) {
+      return data.dayKey is string && data.dayKey.size() >= 8 && data.dayKey.size() <= 16 &&
+             data.deviceId is string && data.deviceId.size() >= 3 && data.deviceId.size() <= 128 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             isValidStringList(data.assignedAdminUids, 10) &&
+             data.totalMinutes is int && data.totalMinutes >= 0 && data.totalMinutes <= 1440 &&
+             isValidStringList(data.appEntries, 120) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDevicePolicy(data) {
+      return data.deviceId is string && data.deviceId.size() >= 3 && data.deviceId.size() <= 128 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             isValidStringList(data.assignedAdminUids, 10) &&
+             data.packageName is string && data.packageName.size() >= 2 && data.packageName.size() <= 160 &&
+             data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 80 &&
+             data.dailyLimitMinutes is int && data.dailyLimitMinutes >= 0 && data.dailyLimitMinutes <= 1440 &&
+             data.allowedStartHour is int && data.allowedStartHour >= 0 && data.allowedStartHour <= 23 &&
+             data.allowedEndHour is int && data.allowedEndHour >= 0 && data.allowedEndHour <= 24 &&
+             data.warningThresholdPercent is int && data.warningThresholdPercent >= 50 && data.warningThresholdPercent <= 100 &&
+             data.enabled is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPairingRequest(data) {
+      return data.code is string && data.code.size() >= 4 && data.code.size() <= 32 &&
+             data.requesterUid is string && data.requesterUid.size() >= 1 && data.requesterUid.size() <= 128 &&
+             data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 80 &&
+             data.requesterRole in ['super_admin', 'admin', 'user'] &&
+             data.targetDeviceId is string && data.targetDeviceId.size() <= 128 &&
+             data.targetDeviceName is string && data.targetDeviceName.size() <= 80 &&
+             data.targetOwnerUid is string && data.targetOwnerUid.size() <= 128 &&
+             data.method in ['qr', 'manual_id', 'device_request'] &&
+             data.status in ['pending', 'approved', 'rejected', 'expired', 'revoked'] &&
+             data.expiresAtMillis is int && data.expiresAtMillis > 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDeviceCommand(data) {
+      return data.deviceId is string && data.deviceId.size() >= 3 && data.deviceId.size() <= 128 &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.issuedByUid is string && data.issuedByUid.size() >= 1 && data.issuedByUid.size() <= 128 &&
+             data.issuedByName is string && data.issuedByName.size() >= 1 && data.issuedByName.size() <= 80 &&
+             data.commandType in ['send_notification', 'refresh_status', 'sync_usage', 'update_limit', 'request_screen', 'request_media', 'restrict_app', 'pause_screen', 'resume_screen', 'refresh_location'] &&
+             data.payload is string && data.payload.size() <= 500 &&
+             data.status in ['pending', 'approved', 'running', 'completed', 'rejected', 'failed'] &&
+             data.resultMessage is string && data.resultMessage.size() <= 300 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLiveSession(data) {
+      return data.deviceId is string && data.deviceId.size() >= 3 && data.deviceId.size() <= 128 &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.requesterUid is string && data.requesterUid.size() >= 1 && data.requesterUid.size() <= 128 &&
+             data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 80 &&
+             data.sessionType in ['screen', 'camera', 'microphone', 'camera_mic'] &&
+             data.qualityMode in ['low_5fps', 'adaptive_60fps'] &&
+             data.targetFps is int && data.targetFps >= 1 && data.targetFps <= 60 &&
+             data.status in ['requested', 'approved', 'active', 'rejected', 'ended'] &&
+             data.sdpOffer is string && data.sdpOffer.size() <= 4000 &&
+             data.sdpAnswer is string && data.sdpAnswer.size() <= 4000 &&
+             isValidStringList(data.iceCandidates, 20) &&
+             data.stunServerUrl is string && data.stunServerUrl.size() <= 200 &&
+             data.turnServerUrl is string && data.turnServerUrl.size() <= 200 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAppNotification(data) {
+      return data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 400 &&
+             data.category in ['pairing', 'connectivity', 'time_limit', 'session', 'admin', 'system'] &&
+             data.read is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+             data.actorEmail is string && data.actorEmail.size() <= 160 &&
+             data.action is string && data.action.size() >= 2 && data.action.size() <= 64 &&
+             data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 64 &&
+             data.targetId is string && data.targetId.size() <= 128 &&
+             data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 300 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidLiveSessionFrame(data) {
+      return data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.requesterUid is string && data.requesterUid.size() >= 1 && data.requesterUid.size() <= 128 &&
+             data.frameBase64 is string && data.frameBase64.size() <= 180000 &&
+             data.width is int && data.width >= 1 && data.width <= 1920 &&
+             data.height is int && data.height >= 1 && data.height <= 1920 &&
+             data.frameSeq is int && data.frameSeq >= 0 &&
+             data.fps is int && data.fps >= 1 && data.fps <= 60 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidScreenControlEvent(data) {
+      return data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
+             data.deviceId is string && data.deviceId.size() >= 3 && data.deviceId.size() <= 128 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.actionType in ['tap_pointer', 'send_note', 'pause_screen', 'resume_screen', 'sync_now', 'switch_quality'] &&
+             data.normX is number && data.normX >= 0.0 && data.normX <= 1.0 &&
+             data.normY is number && data.normY >= 0.0 && data.normY <= 1.0 &&
+             data.label is string && data.label.size() <= 200 &&
+             data.status in ['sent', 'executed', 'dismissed'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGlobalSettings(data) {
+      return data.pairingTtlMinutes is int && data.pairingTtlMinutes >= 2 && data.pairingTtlMinutes <= 60 &&
+             data.defaultQualityMode in ['low_5fps', 'adaptive_60fps'] &&
+             data.stunServerUrl is string && data.stunServerUrl.size() <= 200 &&
+             data.turnServerUrl is string && data.turnServerUrl.size() <= 200 &&
+             data.requireExplicitApproval is bool &&
+             (!('autoConnectAllDevices' in data) || data.autoConnectAllDevices is bool) &&
+             (!('autoConnectAdminUids' in data) || isValidStringList(data.autoConnectAdminUids, 10)) &&
+             (!('screenControlEnabled' in data) || data.screenControlEnabled is bool) &&
+             (!('cameraAccessEnabled' in data) || data.cameraAccessEnabled is bool) &&
+             (!('micAccessEnabled' in data) || data.micAccessEnabled is bool) &&
+             (!('autoLogoutMinutes' in data) || (data.autoLogoutMinutes is int && data.autoLogoutMinutes >= 0 && data.autoLogoutMinutes <= 120)) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isAuthorizedAutoConnectAdmins(uids) {
+      return uids.size() == 0 ||
+             (exists(/databases/$(database)/documents/appSettings/global) &&
+              get(/databases/$(database)/documents/appSettings/global).data.autoConnectAllDevices == true &&
+              uids.hasOnly(get(/databases/$(database)/documents/appSettings/global).data.autoConnectAdminUids));
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. User Profiles (PII-isolated; users cannot self-escalate roles)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId ||
+        isActiveAdmin() ||
+        request.auth.uid in existing().assignedAdminUids
+      );
+
+      allow list: if isSignedIn() && (
+        isActiveAdmin() ||
+        resource.data.uid == request.auth.uid ||
+        request.auth.uid in resource.data.assignedAdminUids
+      );
+
+      allow create: if isSignedIn() && isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().uid == request.auth.uid &&
+                       isAuthorizedAutoConnectAdmins(incoming().assignedAdminUids) &&
+                       incoming().accountActive == true &&
+                       incoming().keys().hasAll(['uid', 'displayName', 'email', 'themeMode', 'dashboardAtmosphere', 'languageCode', 'notificationsEnabled', 'assignedAdminUids', 'accountActive', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'displayName', 'email', 'photoUri', 'phoneNumber', 'themeMode', 'dashboardAtmosphere', 'languageCode', 'notificationsEnabled', 'parentalPinHash', 'assignedAdminUids', 'accountActive', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) && (
+        // Owner profile customization (may sync authorized auto-connect admin UIDs, cannot alter uid, createdAt, or accountActive)
+        (request.auth.uid == userId &&
+         incoming().uid == existing().uid &&
+         incoming().createdAt == existing().createdAt &&
+         incoming().accountActive == existing().accountActive &&
+         (incoming().assignedAdminUids == existing().assignedAdminUids ||
+          isAuthorizedAutoConnectAdmins(incoming().assignedAdminUids)) &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUri', 'phoneNumber', 'themeMode', 'dashboardAtmosphere', 'languageCode', 'notificationsEnabled', 'parentalPinHash', 'assignedAdminUids', 'updatedAt'])) ||
+        // Super Admin user account management
+        (isSuperAdmin() &&
+         incoming().uid == existing().uid &&
+         incoming().createdAt == existing().createdAt &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'accountActive', 'assignedAdminUids', 'updatedAt']))
+      );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isSuperAdmin());
+    }
+
+    // 2. Admin Roles (Server-validated RBAC; strictly Super Admin managed)
+    match /adminRoles/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isSuperAdmin());
+
+      allow list: if isSignedIn() && (
+        isSuperAdmin() ||
+        resource.data.uid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() && isValidId(adminUid) && isSuperAdmin() &&
+                       incoming().uid == adminUid &&
+                       incoming().keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'permissions', 'assignedUserUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'permissions', 'assignedUserUids', 'createdAt', 'updatedAt']) &&
+                       isValidAdminRole(incoming());
+
+      allow update: if isSignedIn() && isValidId(adminUid) && isSuperAdmin() &&
+                       isValidAdminRole(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'role', 'active', 'permissions', 'assignedUserUids', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(adminUid) && isSuperAdmin();
+    }
+
+    // 3. Managed Devices & Subcollections
+    match /devices/{deviceId} {
+      allow get: if isSignedIn() && isValidId(deviceId) && (
+        existing().ownerUid == request.auth.uid ||
+        request.auth.uid in existing().assignedAdminUids ||
+        isActiveAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        isActiveAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        request.auth.uid in resource.data.assignedAdminUids
+      );
+
+      allow create: if isSignedIn() && isValidId(deviceId) &&
+                       incoming().deviceId == deviceId &&
+                       (incoming().ownerUid == request.auth.uid ||
+                        (isActiveAdmin() && exists(/databases/$(database)/documents/users/$(incoming().ownerUid)))) &&
+                       incoming().keys().hasAll(['deviceId', 'ownerUid', 'ownerName', 'assignedAdminUids', 'deviceName', 'model', 'androidVersion', 'appVersion', 'pairingStatus', 'online', 'batteryPercent', 'charging', 'networkType', 'syncHealth', 'foregroundSyncEnabled', 'usageAccessGranted', 'dailyScreenTimeMinutes', 'lastActiveAt', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['deviceId', 'ownerUid', 'ownerName', 'assignedAdminUids', 'deviceName', 'model', 'androidVersion', 'appVersion', 'pairingStatus', 'online', 'batteryPercent', 'charging', 'networkType', 'syncHealth', 'foregroundSyncEnabled', 'usageAccessGranted', 'dailyScreenTimeMinutes', 'screenLocked', 'screenLockMessage', 'latitude', 'longitude', 'locationLabel', 'locationUpdatedAtMillis', 'lastActiveAt', 'createdAt', 'updatedAt']) &&
+                       isValidManagedDevice(incoming());
+
+      allow update: if isSignedIn() && isValidId(deviceId) && isValidManagedDevice(incoming()) &&
+                       incoming().deviceId == existing().deviceId &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt && (
+        // Owner telemetry heartbeat, GPS location, rename, screen unlock via PIN, pairing approval/revocation
+        (existing().ownerUid == request.auth.uid &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'ownerName', 'assignedAdminUids', 'appVersion', 'androidVersion', 'pairingStatus', 'online', 'batteryPercent', 'charging', 'networkType', 'syncHealth', 'foregroundSyncEnabled', 'usageAccessGranted', 'dailyScreenTimeMinutes', 'screenLocked', 'screenLockMessage', 'latitude', 'longitude', 'locationLabel', 'locationUpdatedAtMillis', 'lastActiveAt', 'updatedAt'])) ||
+        // Assigned Admin permitted management & screen pause/resume control
+        (request.auth.uid in existing().assignedAdminUids &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'pairingStatus', 'screenLocked', 'screenLockMessage', 'updatedAt'])) ||
+        // Active Admin 1-click connect, pairing link, rename & screen pause/resume control
+        (isActiveAdmin() &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'assignedAdminUids', 'pairingStatus', 'screenLocked', 'screenLockMessage', 'updatedAt'])) ||
+        // Super Admin management override & screen pause/resume control
+        (isSuperAdmin() &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'assignedAdminUids', 'pairingStatus', 'syncHealth', 'screenLocked', 'screenLockMessage', 'updatedAt']))
+      );
+
+      allow delete: if isSignedIn() && isValidId(deviceId) && (
+        existing().ownerUid == request.auth.uid || isSuperAdmin()
+      );
+
+      // 3a. Usage Snapshots Subcollection (denormalized auth metadata for 0-read list queries)
+      match /usageSnapshots/{dayKey} {
+        allow get: if isSignedIn() && isValidId(deviceId) && isValidId(dayKey) && (
+          existing().ownerUid == request.auth.uid ||
+          request.auth.uid in existing().assignedAdminUids ||
+          isActiveAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          isActiveAdmin() ||
+          resource.data.ownerUid == request.auth.uid ||
+          request.auth.uid in resource.data.assignedAdminUids
+        );
+
+        allow create: if isSignedIn() && isValidId(deviceId) && isValidId(dayKey) &&
+                         incoming().deviceId == deviceId &&
+                         incoming().dayKey == dayKey &&
+                         incoming().ownerUid == request.auth.uid &&
+                         exists(/databases/$(database)/documents/devices/$(deviceId)) &&
+                         get(/databases/$(database)/documents/devices/$(deviceId)).data.ownerUid == request.auth.uid &&
+                         incoming().keys().hasAll(['dayKey', 'deviceId', 'ownerUid', 'assignedAdminUids', 'totalMinutes', 'appEntries', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['dayKey', 'deviceId', 'ownerUid', 'assignedAdminUids', 'totalMinutes', 'appEntries', 'createdAt', 'updatedAt']) &&
+                         isValidUsageSnapshot(incoming());
+
+        allow update: if isSignedIn() && isValidId(deviceId) && isValidId(dayKey) &&
+                         isValidUsageSnapshot(incoming()) &&
+                         incoming().deviceId == existing().deviceId &&
+                         incoming().dayKey == existing().dayKey &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         (existing().ownerUid == request.auth.uid || isSuperAdmin()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['assignedAdminUids', 'totalMinutes', 'appEntries', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(deviceId) && isValidId(dayKey) && (
+          existing().ownerUid == request.auth.uid || isSuperAdmin()
+        );
+      }
+
+      // 3b. Device Policies (App Time Limits & Schedules)
+      match /policies/{policyId} {
+        allow get: if isSignedIn() && isValidId(deviceId) && isValidId(policyId) && (
+          existing().ownerUid == request.auth.uid ||
+          request.auth.uid in existing().assignedAdminUids ||
+          isActiveAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          isActiveAdmin() ||
+          resource.data.ownerUid == request.auth.uid ||
+          request.auth.uid in resource.data.assignedAdminUids
+        );
+
+        allow create: if isSignedIn() && isValidId(deviceId) && isValidId(policyId) &&
+                         incoming().deviceId == deviceId &&
+                         exists(/databases/$(database)/documents/devices/$(deviceId)) &&
+                         (get(/databases/$(database)/documents/devices/$(deviceId)).data.ownerUid == request.auth.uid ||
+                          request.auth.uid in get(/databases/$(database)/documents/devices/$(deviceId)).data.assignedAdminUids ||
+                          isActiveAdmin()) &&
+                         incoming().ownerUid == get(/databases/$(database)/documents/devices/$(deviceId)).data.ownerUid &&
+                         incoming().keys().hasAll(['deviceId', 'ownerUid', 'assignedAdminUids', 'packageName', 'appName', 'dailyLimitMinutes', 'allowedStartHour', 'allowedEndHour', 'warningThresholdPercent', 'enabled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['deviceId', 'ownerUid', 'assignedAdminUids', 'packageName', 'appName', 'dailyLimitMinutes', 'allowedStartHour', 'allowedEndHour', 'warningThresholdPercent', 'enabled', 'createdAt', 'updatedAt']) &&
+                         isValidDevicePolicy(incoming());
+
+        allow update: if isSignedIn() && isValidId(deviceId) && isValidId(policyId) &&
+                         isValidDevicePolicy(incoming()) &&
+                         incoming().deviceId == existing().deviceId &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().packageName == existing().packageName &&
+                         incoming().createdAt == existing().createdAt &&
+                         (existing().ownerUid == request.auth.uid ||
+                          request.auth.uid in existing().assignedAdminUids ||
+                          isActiveAdmin()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['appName', 'dailyLimitMinutes', 'allowedStartHour', 'allowedEndHour', 'warningThresholdPercent', 'enabled', 'assignedAdminUids', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(deviceId) && isValidId(policyId) && (
+          existing().ownerUid == request.auth.uid ||
+          request.auth.uid in existing().assignedAdminUids ||
+          isActiveAdmin()
+        );
+      }
+    }
+
+    // 4. Pairing Requests (Short-lived QR / Manual Codes + Terminal State Locking)
+    match /pairingRequests/{requestId} {
+      // Single-doc get allows a device owner who knows the exact secret QR/pairing token ID to inspect an unclaimed pending request
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        existing().requesterUid == request.auth.uid ||
+        existing().targetOwnerUid == request.auth.uid ||
+        (existing().status == 'pending' && existing().targetOwnerUid == '') ||
+        isActiveAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        isActiveAdmin() ||
+        resource.data.requesterUid == request.auth.uid ||
+        resource.data.targetOwnerUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() && isValidId(requestId) &&
+                       incoming().requesterUid == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll(['code', 'requesterUid', 'requesterName', 'requesterRole', 'targetDeviceId', 'targetDeviceName', 'targetOwnerUid', 'method', 'status', 'expiresAtMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['code', 'requesterUid', 'requesterName', 'requesterRole', 'targetDeviceId', 'targetDeviceName', 'targetOwnerUid', 'method', 'status', 'expiresAtMillis', 'createdAt', 'updatedAt']) &&
+                       isValidPairingRequest(incoming());
+
+      allow update: if isSignedIn() && isValidId(requestId) && isValidPairingRequest(incoming()) &&
+                       incoming().code == existing().code &&
+                       incoming().requesterUid == existing().requesterUid &&
+                       incoming().createdAt == existing().createdAt && (
+        // Action: Device Owner approves or rejects a pending request (Terminal state locked once non-pending)
+        (existing().status == 'pending' &&
+         (existing().targetOwnerUid == '' || existing().targetOwnerUid == request.auth.uid) &&
+         incoming().targetOwnerUid == request.auth.uid &&
+         incoming().status in ['approved', 'rejected'] &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['targetOwnerUid', 'targetDeviceId', 'targetDeviceName', 'status', 'updatedAt'])) ||
+        // Action: Requester revokes or expires their own pending request
+        (existing().status == 'pending' &&
+         existing().requesterUid == request.auth.uid &&
+         incoming().status in ['revoked', 'expired'] &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+        // Action: Super Admin override
+        (isSuperAdmin() &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+      );
+
+      allow delete: if isSignedIn() && isValidId(requestId) && (
+        existing().requesterUid == request.auth.uid || isSuperAdmin()
+      );
+    }
+
+    // 5. Remote Device Commands (Auditable lifecycle + terminal locking)
+    match /deviceCommands/{commandId} {
+      allow get: if isSignedIn() && isValidId(commandId) && (
+        existing().ownerUid == request.auth.uid ||
+        existing().issuedByUid == request.auth.uid ||
+        isActiveAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        isActiveAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.issuedByUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() && isValidId(commandId) &&
+                       incoming().issuedByUid == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       exists(/databases/$(database)/documents/devices/$(incoming().deviceId)) &&
+                       (get(/databases/$(database)/documents/devices/$(incoming().deviceId)).data.ownerUid == request.auth.uid ||
+                        request.auth.uid in get(/databases/$(database)/documents/devices/$(incoming().deviceId)).data.assignedAdminUids ||
+                        isActiveAdmin()) &&
+                       incoming().ownerUid == get(/databases/$(database)/documents/devices/$(incoming().deviceId)).data.ownerUid &&
+                       incoming().keys().hasAll(['deviceId', 'deviceName', 'ownerUid', 'issuedByUid', 'issuedByName', 'commandType', 'payload', 'status', 'resultMessage', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['deviceId', 'deviceName', 'ownerUid', 'issuedByUid', 'issuedByName', 'commandType', 'payload', 'status', 'resultMessage', 'createdAt', 'updatedAt']) &&
+                       isValidDeviceCommand(incoming());
+
+      allow update: if isSignedIn() && isValidId(commandId) && isValidDeviceCommand(incoming()) &&
+                       incoming().deviceId == existing().deviceId &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().issuedByUid == existing().issuedByUid &&
+                       incoming().commandType == existing().commandType &&
+                       incoming().createdAt == existing().createdAt && (
+        // Owner updates command lifecycle until terminal state
+        (existing().ownerUid == request.auth.uid &&
+         !(existing().status in ['completed', 'rejected', 'failed']) &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resultMessage', 'updatedAt'])) ||
+        // Super Admin override
+        (isSuperAdmin() &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resultMessage', 'updatedAt']))
+      );
+
+      allow delete: if isSignedIn() && isValidId(commandId) && isSuperAdmin();
+    }
+
+    // 6. Live Screen Sharing & Camera/Mic WebRTC Signaling Sessions
+    match /liveSessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && (
+        existing().ownerUid == request.auth.uid ||
+        existing().requesterUid == request.auth.uid ||
+        isActiveAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        isActiveAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.requesterUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() && isValidId(sessionId) &&
+                       incoming().requesterUid == request.auth.uid &&
+                       incoming().status == 'requested' &&
+                       exists(/databases/$(database)/documents/devices/$(incoming().deviceId)) &&
+                       (get(/databases/$(database)/documents/devices/$(incoming().deviceId)).data.ownerUid == request.auth.uid ||
+                        request.auth.uid in get(/databases/$(database)/documents/devices/$(incoming().deviceId)).data.assignedAdminUids ||
+                        isActiveAdmin()) &&
+                       incoming().ownerUid == get(/databases/$(database)/documents/devices/$(incoming().deviceId)).data.ownerUid &&
+                       incoming().keys().hasAll(['deviceId', 'deviceName', 'ownerUid', 'requesterUid', 'requesterName', 'sessionType', 'qualityMode', 'targetFps', 'status', 'sdpOffer', 'sdpAnswer', 'iceCandidates', 'stunServerUrl', 'turnServerUrl', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['deviceId', 'deviceName', 'ownerUid', 'requesterUid', 'requesterName', 'sessionType', 'qualityMode', 'targetFps', 'status', 'sdpOffer', 'sdpAnswer', 'iceCandidates', 'stunServerUrl', 'turnServerUrl', 'createdAt', 'updatedAt']) &&
+                       isValidLiveSession(incoming());
+
+      allow update: if isSignedIn() && isValidId(sessionId) && isValidLiveSession(incoming()) &&
+                       incoming().deviceId == existing().deviceId &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().requesterUid == existing().requesterUid &&
+                       incoming().sessionType == existing().sessionType &&
+                       incoming().createdAt == existing().createdAt && (
+        // Device owner approves, activates, adjusts quality, answers SDP/ICE, or stops session
+        (existing().ownerUid == request.auth.uid &&
+         !(existing().status in ['rejected', 'ended']) &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'qualityMode', 'targetFps', 'sdpAnswer', 'iceCandidates', 'updatedAt'])) ||
+        // Requester can update offer/ICE, quality preference, or end the session (NEVER self-approve!)
+        (existing().requesterUid == request.auth.uid &&
+         !(existing().status in ['rejected', 'ended']) &&
+         (incoming().status == existing().status || incoming().status == 'ended') &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'qualityMode', 'targetFps', 'sdpOffer', 'iceCandidates', 'updatedAt'])) ||
+        // Active Admin can adjust quality or end stale sessions (NEVER self-approve!)
+        (isActiveAdmin() &&
+         !(existing().status in ['rejected', 'ended']) &&
+         (incoming().status == existing().status || incoming().status == 'ended') &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'qualityMode', 'targetFps', 'updatedAt'])) ||
+        // Super Admin override (can end any session)
+        (isSuperAdmin() &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'qualityMode', 'targetFps', 'updatedAt']))
+      );
+
+      allow delete: if isSignedIn() && isValidId(sessionId) && isSuperAdmin();
+
+      // 6a. Live Screen Preview Frames (Owner pushes frames; requester & Active Admin view in real time)
+      match /frames/{frameId} {
+        allow get: if isSignedIn() && isValidId(sessionId) && isValidId(frameId) && (
+          isActiveAdmin() ||
+          (resource != null && (existing().ownerUid == request.auth.uid || existing().requesterUid == request.auth.uid)) ||
+          (exists(/databases/$(database)/documents/liveSessions/$(sessionId)) &&
+           (get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.ownerUid == request.auth.uid ||
+            get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.requesterUid == request.auth.uid))
+        );
+
+        allow list: if isSignedIn() && (
+          isActiveAdmin() ||
+          resource.data.ownerUid == request.auth.uid ||
+          resource.data.requesterUid == request.auth.uid
+        );
+
+        allow create, update: if isSignedIn() && isValidId(sessionId) && isValidId(frameId) &&
+                                 incoming().sessionId == sessionId &&
+                                 incoming().ownerUid == request.auth.uid &&
+                                 exists(/databases/$(database)/documents/liveSessions/$(sessionId)) &&
+                                 get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.ownerUid == request.auth.uid &&
+                                 get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.status in ['approved', 'active'] &&
+                                 incoming().requesterUid == get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.requesterUid &&
+                                 incoming().keys().hasAll(['sessionId', 'ownerUid', 'requesterUid', 'frameBase64', 'width', 'height', 'frameSeq', 'fps', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['sessionId', 'ownerUid', 'requesterUid', 'frameBase64', 'width', 'height', 'frameSeq', 'fps', 'updatedAt']) &&
+                                 isValidLiveSessionFrame(incoming());
+
+        allow delete: if isSignedIn() && isValidId(sessionId) && isValidId(frameId) && (
+          existing().ownerUid == request.auth.uid || isSuperAdmin()
+        );
+      }
+
+      // 6b. Interactive Remote Screen Control Events (Pointer taps, guidance notes, pause/resume)
+      match /controls/{controlId} {
+        allow get: if isSignedIn() && isValidId(sessionId) && isValidId(controlId) && (
+          isActiveAdmin() ||
+          (resource != null && (existing().ownerUid == request.auth.uid || existing().senderUid == request.auth.uid)) ||
+          (exists(/databases/$(database)/documents/liveSessions/$(sessionId)) &&
+           (get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.ownerUid == request.auth.uid ||
+            get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.requesterUid == request.auth.uid))
+        );
+
+        allow list: if isSignedIn() && (
+          isActiveAdmin() ||
+          resource.data.ownerUid == request.auth.uid ||
+          resource.data.senderUid == request.auth.uid
+        );
+
+        allow create: if isSignedIn() && isValidId(sessionId) && isValidId(controlId) &&
+                         incoming().sessionId == sessionId &&
+                         incoming().senderUid == request.auth.uid &&
+                         incoming().status == 'sent' &&
+                         exists(/databases/$(database)/documents/liveSessions/$(sessionId)) &&
+                         get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.status in ['requested', 'approved', 'active'] &&
+                         (get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.requesterUid == request.auth.uid ||
+                          get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.ownerUid == request.auth.uid ||
+                          isActiveAdmin()) &&
+                         incoming().ownerUid == get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.ownerUid &&
+                         incoming().deviceId == get(/databases/$(database)/documents/liveSessions/$(sessionId)).data.deviceId &&
+                         incoming().keys().hasAll(['sessionId', 'deviceId', 'ownerUid', 'senderUid', 'senderName', 'actionType', 'normX', 'normY', 'label', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['sessionId', 'deviceId', 'ownerUid', 'senderUid', 'senderName', 'actionType', 'normX', 'normY', 'label', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidScreenControlEvent(incoming());
+
+        allow update: if isSignedIn() && isValidId(sessionId) && isValidId(controlId) &&
+                         isValidScreenControlEvent(incoming()) &&
+                         incoming().sessionId == existing().sessionId &&
+                         incoming().deviceId == existing().deviceId &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().senderUid == existing().senderUid &&
+                         incoming().actionType == existing().actionType &&
+                         incoming().createdAt == existing().createdAt &&
+                         (existing().ownerUid == request.auth.uid || isSuperAdmin()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(sessionId) && isValidId(controlId) && isSuperAdmin();
+      }
+    }
+
+    // 7. Real-Time Notifications
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        existing().recipientUid == request.auth.uid ||
+        existing().senderUid == request.auth.uid ||
+        isSuperAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        isSuperAdmin() ||
+        resource.data.recipientUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() && isValidId(notificationId) &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().keys().hasAll(['recipientUid', 'senderUid', 'title', 'body', 'category', 'read', 'createdAt']) &&
+                       incoming().keys().hasOnly(['recipientUid', 'senderUid', 'title', 'body', 'category', 'read', 'createdAt']) &&
+                       isValidAppNotification(incoming());
+
+      allow update: if isSignedIn() && isValidId(notificationId) &&
+                       isValidAppNotification(incoming()) &&
+                       existing().recipientUid == request.auth.uid &&
+                       incoming().recipientUid == existing().recipientUid &&
+                       incoming().senderUid == existing().senderUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+      allow delete: if isSignedIn() && isValidId(notificationId) && (
+        existing().recipientUid == request.auth.uid || isSuperAdmin()
+      );
+    }
+
+    // 8. Immutable Audit Logs (Append-only; updates & deletes forbidden)
+    match /auditLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        existing().actorUid == request.auth.uid || isSuperAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        isSuperAdmin() ||
+        resource.data.actorUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() && isValidId(logId) &&
+                       incoming().actorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
+                       incoming().keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt']) &&
+                       isValidAuditLog(incoming());
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(logId) &&
+                       (existing().actorUid == request.auth.uid || isSuperAdmin()) &&
+                       existing().createdAt < request.time - duration.value(7, 'd');
+    }
+
+    // 9. Global App Settings (Readable by signed-in users; editable only by Super Admin)
+    match /appSettings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isSuperAdmin();
+
+      allow create, update: if isSignedIn() && isValidId(settingId) && isSuperAdmin() &&
+                               incoming().keys().hasAll(['pairingTtlMinutes', 'defaultQualityMode', 'stunServerUrl', 'turnServerUrl', 'requireExplicitApproval', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['pairingTtlMinutes', 'defaultQualityMode', 'stunServerUrl', 'turnServerUrl', 'requireExplicitApproval', 'autoConnectAllDevices', 'autoConnectAdminUids', 'screenControlEnabled', 'cameraAccessEnabled', 'micAccessEnabled', 'autoLogoutMinutes', 'updatedAt']) &&
+                               isValidGlobalSettings(incoming());
+
+      allow delete: if false;
+    }
+  }
+}
